@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import MultiSelect from '../components/MultiSelect';
 import StarRating from '../components/StarRating';
 import SignatureCanvas from '../components/SignatureCanvas';
@@ -189,13 +189,11 @@ const FeedbackForm = () => {
               />
               {errors.rating_overall && <div style={errorStyle}>{errors.rating_overall}</div>}
             </div>
-            <div style={{ marginBottom: '12px' }}>
-              <label style={labelStyle}>Digital Signature</label>
-              <SignatureCanvas
-                onChange={dataURL => setFormData({ signature: dataURL })}
-              />
-              {errors.signature && <div style={errorStyle}>{errors.signature}</div>}
-            </div>
+            <SignaturePad
+              value={formData.signature}
+              onChange={sig => setFormData({...formData, signature: sig})}
+              error={errors.signature}
+            />
           </>
         )}
 
@@ -306,6 +304,127 @@ const labelStyle = {
 const errorStyle = {
   color: '#ff0707be',
   fontSize: '0.93rem'
+};
+
+const SignaturePad = ({ value, onChange, height = 160, error }) => {
+  const canvasRef = useRef(null);
+  const drawingRef = useRef(false);
+  const lastRef = useRef({ x: 0, y: 0 });
+
+  // size canvas for devicePixelRatio
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+
+    const resize = () => {
+      const ratio = Math.max(window.devicePixelRatio || 1, 1);
+      const w = canvas.clientWidth;
+      const h = height;
+      canvas.width = Math.round(w * ratio);
+      canvas.height = Math.round(h * ratio);
+      canvas.style.height = `${h}px`;
+      ctx.scale(ratio, ratio);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2.5;
+      // restore existing image if value present
+      if (value) {
+        const img = new Image();
+        img.onload = () => ctx.drawImage(img, 0, 0, w, h);
+        img.src = value;
+      } else {
+        ctx.clearRect(0, 0, w, h);
+      }
+    };
+
+    resize();
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, [height, value]);
+
+  const getPos = (e) => {
+    const r = canvasRef.current.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+
+  const onPointerDown = (e) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    drawingRef.current = true;
+    canvas.setPointerCapture(e.pointerId);
+    lastRef.current = getPos(e);
+  };
+
+  const onPointerMove = (e) => {
+    if (!drawingRef.current) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext('2d');
+    const pos = getPos(e);
+    ctx.beginPath();
+    ctx.moveTo(lastRef.current.x, lastRef.current.y);
+    ctx.lineTo(pos.x, pos.y);
+    ctx.stroke();
+    lastRef.current = pos;
+  };
+
+  const onPointerUp = (e) => {
+    if (!drawingRef.current) return;
+    const canvas = canvasRef.current;
+    drawingRef.current = false;
+    try { canvas.releasePointerCapture?.(e.pointerId); } catch {}
+    onChange && onChange(canvas.toDataURL());
+  };
+
+  const clear = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    onChange && onChange('');
+  };
+
+  return (
+    <div style={{ marginBottom: '12px' }}>
+      <label style={labelStyle}>Signature</label>
+      <div
+        style={{
+          border: error ? '1.8px solid #ff0707be' : '1.8px solid #373950',
+          borderRadius: 6,
+          padding: 6,
+          background: '#232735',
+        }}
+      >
+        <canvas
+          ref={canvasRef}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          style={{
+            width: '100%',
+            height,
+            display: 'block',
+            touchAction: 'none' /* required to allow drawing on mobile */,
+            background: 'transparent',
+            borderRadius: 4
+          }}
+        />
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+        <button type="button" onClick={clear} style={buttonStyleAlt}>Clear</button>
+        <button
+          type="button"
+          onClick={() => onChange && onChange(canvasRef.current?.toDataURL?.() || '')}
+          style={buttonStyle}
+        >
+          Save
+        </button>
+      </div>
+      {error && <div style={{ ...errorStyle, marginTop: 6 }}>{error}</div>}
+    </div>
+  );
 };
 
 export default FeedbackForm;
